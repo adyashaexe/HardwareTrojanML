@@ -1,14 +1,62 @@
 {
   "random_forest": {
-    "accuracy": 0.68,
-    "f1_weighted": 0.6569373079325035
+    "accuracy": 0.8514285714285714,
+    "f1_weighted": 0.7883597883597884,
+    "confusion_matrix": [
+      [
+        0,
+        25
+      ],
+      [
+        1,
+        149
+      ]
+    ],
+    "per_class_recall": {
+      "clean": 0.0,
+      "trojan": 0.9933333333333333
+    },
+    "binary_fnr": 0.006666666666666667,
+    "binary_fpr": 1.0
   },
   "svm": {
-    "accuracy": 0.21,
-    "f1_weighted": 0.1991590784694233
+    "accuracy": 0.8457142857142858,
+    "f1_weighted": 0.7854931446262716,
+    "confusion_matrix": [
+      [
+        0,
+        25
+      ],
+      [
+        2,
+        148
+      ]
+    ],
+    "per_class_recall": {
+      "clean": 0.0,
+      "trojan": 0.9866666666666667
+    },
+    "binary_fnr": 0.013333333333333334,
+    "binary_fpr": 1.0
   },
   "cnn_1d": {
-    "accuracy": 0.77,
-    "f1_weighted": 0.7691230800276305
+    "accuracy": 0.9028571428571428,
+    "f1_weighted": 0.8878088494701913,
+    "confusion_matrix": [
+      [
+        10,
+        15
+      ],
+      [
+        2,
+        148
+      ]
+    ],
+    "per_class_recall": {
+      "clean": 0.4,
+      "trojan": 0.9866666666666667
+    },
+    "binary_fnr": 0.013333333333333334,
+    "binary_fpr": 0.6
   }
 }
