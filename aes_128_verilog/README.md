@@ -196,6 +196,20 @@ Ensure that all required files are present before compiling.
 
 # 6. Understanding Verilog Files
 
+## Clean AES-128 session builds
+
+The folder also contains five standalone copies of the clean AES-128 core:
+
+| File | Top-level module |
+|---|---|
+| `aes128_clean1.v` | `aes128_clean1` |
+| `aes128_clean2.v` | `aes128_clean2` |
+| `aes128_clean3.v` | `aes128_clean3` |
+| `aes128_clean4.v` | `aes128_clean4` |
+| `aes128_clean5.v` | `aes128_clean5` |
+
+Each module has the same clean AES-128 logic and ports as `aes_128.v`; only the module name differs. The distinct names let you select a session-specific top module in Vivado without duplicate-module errors. Add the shared `aes_sbox.v`, `key_expansion.v`, and `aes_transforms.v` files to each build. Select only one AES core as the active top module. These copies do not create measurement data or change circuit behavior, so record each run separately (for example, `clean_session1.csv` through `clean_session5.csv`).
+
 Before executing the project, understand the purpose of each Verilog module.
 
 | File | Description |
