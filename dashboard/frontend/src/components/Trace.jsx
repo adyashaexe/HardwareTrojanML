@@ -1,23 +1,83 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
 
-export default function Trace({ data, label, color = "#22d3ee" }) {
-  const ref = useRef(null);
+function buildPath(pts, w = 720, h = 180) {
+  if (!pts?.length) return "";
+  const maxV = Math.max(...pts);
+  const minV = Math.min(...pts);
+  const span = Math.max(1e-6, maxV - minV);
+  return pts
+    .map((v, i) => {
+      const x = (i / Math.max(1, pts.length - 1)) * w;
+      const y = h - ((v - minV) / span) * (h - 24) - 12;
+      return `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+export default function Trace({ sessions = [] }) {
+  const [session, setSession] = useState(sessions[0] || "");
+  const [compare, setCompare] = useState("");
+  const [norm, setNorm] = useState(false);
+  const [payload, setPayload] = useState(null);
+  const [cmpPayload, setCmpPayload] = useState(null);
+
   useEffect(() => {
-    const c = ref.current, ctx = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
-    c.width = c.clientWidth * dpr; c.height = c.clientHeight * dpr;
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.fillStyle = "#7d8ba8"; ctx.font = `${11 * dpr}px Inter,sans-serif`;
-    if (data.length < 2) return ctx.fillText(`${label}  waiting for data`, 8 * dpr, 14 * dpr);
-    const lo = Math.min(...data), hi = Math.max(...data), span = hi - lo || 1;
-    const pt = (v, i) => [(i / (data.length - 1)) * c.width, c.height - ((v - lo) / span) * (c.height - 36 * dpr) - 12 * dpr];
-    ctx.beginPath(); data.forEach((v, i) => ctx[i ? "lineTo" : "moveTo"](...pt(v, i)));
-    ctx.save(); ctx.shadowColor = color; ctx.shadowBlur = 14 * dpr; ctx.strokeStyle = color; ctx.lineWidth = 1.8 * dpr; ctx.stroke(); ctx.restore();
-    ctx.lineTo(c.width, c.height); ctx.lineTo(0, c.height); ctx.closePath();
-    const g = ctx.createLinearGradient(0, 0, 0, c.height); g.addColorStop(0, color + "44"); g.addColorStop(1, color + "00");
-    ctx.fillStyle = g; ctx.fill();
-    const [x, y] = pt(data[data.length - 1], data.length - 1);
-    ctx.beginPath(); ctx.arc(x - 4 * dpr, y, 4 * dpr, 0, 7); ctx.fillStyle = "#fff"; ctx.shadowColor = color; ctx.shadowBlur = 16 * dpr; ctx.fill();
-    ctx.shadowBlur = 0; ctx.fillStyle = "#7d8ba8"; ctx.fillText(`${label}   ${lo.toFixed(1)} to ${hi.toFixed(1)}`, 8 * dpr, 14 * dpr);
-  }, [data, label, color]);
-  return <canvas ref={ref} className="trace" />;
+    if (!session && sessions.length) setSession(sessions[0]);
+  }, [sessions, session]);
+
+  useEffect(() => {
+    if (!session) return;
+    api(`/api/trace/${encodeURIComponent(session)}?segment=test&limit=320&normalize=${norm}`)
+      .then(setPayload)
+      .catch(() => setPayload(null));
+  }, [session, norm]);
+
+  useEffect(() => {
+    if (!compare) { setCmpPayload(null); return; }
+    api(`/api/trace/${encodeURIComponent(compare)}?segment=test&limit=320&normalize=${norm}`)
+      .then(setCmpPayload)
+      .catch(() => setCmpPayload(null));
+  }, [compare, norm]);
+
+  const samples = Math.max(1, payload?.samples ?? 320);
+
+  return (
+    <div className="card">
+      <div className="section-head">
+        <h2 className="section-title">Dual-Channel Trace Inspector</h2>
+        <div className="controls" style={{ marginBottom: 0 }}>
+          <select value={session} onChange={(e) => setSession(e.target.value)}>
+            {sessions.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <select value={compare} onChange={(e) => setCompare(e.target.value)}>
+            <option value="">No comparison</option>
+            {sessions.map((s) => <option key={s} value={s}>Compare: {s}</option>)}
+          </select>
+          <button type="button" className={`btn ${norm ? "btn-accent" : ""}`} onClick={() => setNorm(!norm)}>
+            {norm ? "Z-Normalized" : "Raw Scale"}
+          </button>
+        </div>
+      </div>
+
+      <svg viewBox="0 0 720 180" style={{ width: "100%", height: 260, background: "#0b0d12", borderRadius: 12 }}>
+        {(payload?.windows ?? []).map((w, i) => (
+          <rect
+            key={i}
+            x={(w.start / samples) * 720}
+            y="0"
+            width={Math.max(4, ((w.end - w.start) / samples) * 720)}
+            height="180"
+            fill={`rgba(224,99,90,${Math.min(0.28, w.p_trojan * 0.28).toFixed(3)})`}
+          />
+        ))}
+        <path className="trace-path" d={buildPath(payload?.power_mW)} fill="none" stroke="#d9a05b" strokeWidth="1.9" />
+        <path className="trace-path" d={buildPath(payload?.current_mA)} fill="none" stroke="#5ec28f" strokeWidth="1.3" opacity="0.85" />
+        {cmpPayload && <path d={buildPath(cmpPayload?.power_mW)} fill="none" stroke="#9a9891" strokeWidth="1.2" strokeDasharray="4 4" />}
+      </svg>
+      <div className="section-meta mono" style={{ marginTop: 10 }}>
+        Amber: power_mW · Green: current_mA · Shaded bands: window p(trojan) · Mean p(trojan) = {((payload?.mean_trojan_prob ?? 0) * 100).toFixed(1)}%
+      </div>
+    </div>
+  );
 }

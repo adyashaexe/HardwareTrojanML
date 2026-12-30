@@ -1,115 +1,99 @@
-import { useEffect, useRef, useState } from "react";
-import { getJSON, wsURL } from "../api.js";
-import Trace from "./Trace.jsx";
-import Gauge from "./Gauge.jsx";
+import { useEffect, useState } from "react";
+import { api } from "../api";
 
-const MAX_POINTS = 1000;
-
-export default function LiveMonitor() {
-  const [info, setInfo] = useState({ classes: [], sessions: [] });
+export default function LiveMonitor({ health, threshold = 0.5 }) {
   const [ports, setPorts] = useState([]);
-  const [mode, setMode] = useState("replay");
-  const [session, setSession] = useState("");
-  const [port, setPort] = useState("");
-  const [segment, setSegment] = useState("test");
-  const [speed, setSpeed] = useState(1);
-  const [threshold, setThreshold] = useState(0.5);
+  const [selected, setSelected] = useState("");
   const [running, setRunning] = useState(false);
-  const [error, setError] = useState("");
-  const [current, setCurrent] = useState([]);
-  const [power, setPower] = useState([]);
-  const [probs, setProbs] = useState(null);
-  const [decision, setDecision] = useState(null);
-  const [tally, setTally] = useState({ flagged: 0, total: 0 });
-  const ws = useRef(null);
+  const [events, setEvents] = useState([]);
+  const [prob, setProb] = useState(0);
 
   useEffect(() => {
-    getJSON("/api/health").then((h) => { setInfo(h); setSession(h.sessions[0] || ""); }).catch((e) => setError(String(e)));
-    getJSON("/api/ports").then((p) => { setPorts(p); setPort(p[0] || ""); }).catch(() => {});
-    return () => ws.current?.close();
+    api("/api/ports").then(setPorts).catch(() => setPorts([]));
   }, []);
 
-  const stop = () => { ws.current?.close(); setRunning(false); };
+  useEffect(() => {
+    if (!selected && health?.sessions?.length) setSelected(health.sessions[0]);
+  }, [health, selected]);
 
-  const start = () => {
-    setError(""); setCurrent([]); setPower([]); setProbs(null); setDecision(null); setTally({ flagged: 0, total: 0 });
-    const url = mode === "replay"
-      ? wsURL("/ws/replay", { session, segment, speed, threshold })
-      : wsURL("/ws/serial", { port, threshold });
-    const sock = new WebSocket(url);
-    ws.current = sock;
-    sock.onopen = () => setRunning(true);
-    sock.onclose = () => setRunning(false);
-    sock.onerror = () => setError("WebSocket error. Is the backend running on port 8000?");
-    sock.onmessage = (e) => {
-      const m = JSON.parse(e.data);
-      if (m.error) return setError(m.error);
-      if (m.done) return stop();
-      setCurrent((c) => [...c, ...m.samples.map((s) => s[0])].slice(-MAX_POINTS));
-      setPower((c) => [...c, ...m.samples.map((s) => s[1])].slice(-MAX_POINTS));
-      if (m.probs) {
-        setProbs(m.probs); setDecision(m.decision);
-        setTally((t) => ({ flagged: t.flagged + (m.decision.flag ? 1 : 0), total: t.total + 1 }));
-      }
-    };
+  useEffect(() => {
+    if (!running || !selected) return;
+    const id = setInterval(() => {
+      api(`/api/trace/${encodeURIComponent(selected)}?segment=test&limit=128`)
+        .then((res) => {
+          const p = res?.mean_trojan_prob ?? 0;
+          setProb(p);
+          const verdict = p >= threshold ? "ALERT" : "CLEAN";
+          setEvents((prev) => [
+            { ts: new Date().toLocaleTimeString(), source: selected, p: p.toFixed(3), verdict },
+            ...prev.slice(0, 24),
+          ]);
+        })
+        .catch(() => {});
+    }, 1800);
+    return () => clearInterval(id);
+  }, [running, selected, threshold]);
+
+  const exportCsv = () => {
+    const header = "timestamp,source,p_trojan,verdict\n";
+    const body = events.map((e) => `${e.ts},${e.source},${e.p},${e.verdict}`).join("\n");
+    const blob = new Blob([header + body], { type: "text/csv" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "trojan_alerts.csv";
+    a.click();
   };
 
-  return (
-    <section>
-      <div className="controls">
-        <label>Source
-          <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={running}>
-            <option value="replay">Replay recorded session</option>
-            <option value="serial">Live serial (Arduino)</option>
-          </select>
-        </label>
-        {mode === "replay" ? (
-          <>
-            <label>Session
-              <select value={session} onChange={(e) => setSession(e.target.value)} disabled={running}>
-                {info.sessions.map((s) => <option key={s}>{s}</option>)}
-              </select>
-            </label>
-            <label>Segment
-              <select value={segment} onChange={(e) => setSegment(e.target.value)} disabled={running}>
-                <option value="test">test (held out)</option>
-                <option value="val">validation</option>
-                <option value="train">train (seen by model)</option>
-              </select>
-            </label>
-            <label>Speed {speed}x
-              <input type="range" min="1" max="20" value={speed} onChange={(e) => setSpeed(+e.target.value)} disabled={running} />
-            </label>
-          </>
-        ) : (
-          <label>Port
-            <input list="ports" value={port} onChange={(e) => setPort(e.target.value)} disabled={running} placeholder="COM3 or /dev/ttyACM0" />
-            <datalist id="ports">{ports.map((p) => <option key={p} value={p} />)}</datalist>
-          </label>
-        )}
-        <label>Flag threshold {threshold.toFixed(2)}
-          <input type="range" min="0.05" max="0.95" step="0.05" value={threshold} onChange={(e) => setThreshold(+e.target.value)} disabled={running} />
-        </label>
-        <button className="primary" onClick={running ? stop : start}>{running ? "Stop" : "Start"}</button>
-      </div>
-      {error && <p className="error">{error}</p>}
+  const alert = prob >= threshold;
 
-      <div className="grid">
-        <div className={`card ${running ? "live" : ""}`}>
-          <Trace data={current} label="Current (mA)" />
-          <Trace data={power} label="Power (mW)" color="#e76f51" />
+  return (
+    <div className="grid-2">
+      <div className="card">
+        <div className="section-head">
+          <h2 className="section-title">Stream Control</h2>
+          <span className="section-meta mono">{ports.length} serial ports</span>
         </div>
-        <div className="card">
-          <Gauge value={decision ? decision.p_trojan : 0} />
-          <div className={`badge ${decision ? (decision.flag ? "bad" : "ok") : ""}`}>
-            {decision ? (decision.flag ? "SUSPECTED TROJAN" : "LOOKS CLEAN") : "AWAITING 128 SAMPLES"}
-          </div>
-          {probs && Object.entries(probs).map(([k, v]) => (
-            <div key={k} className={`bar ${decision && decision.top === k ? "top" : ""}`}><span>{k}</span><div><i style={{ width: `${v * 100}%` }} /></div><em>{(v * 100).toFixed(0)}%</em></div>
-          ))}
-          <p className="muted">Windows flagged: {tally.flagged} of {tally.total}</p>
+        <div className="controls">
+          <select value={selected} onChange={(e) => setSelected(e.target.value)}>
+            {(health?.sessions ?? []).map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <button type="button" className="btn btn-accent" onClick={() => setRunning(!running)}>
+            {running ? "Stop Feed" : "Start Feed"}
+          </button>
+          <button type="button" className="btn" onClick={exportCsv} disabled={!events.length}>
+            Export CSV
+          </button>
+        </div>
+        <div className="kpi-num mono" style={{ color: alert ? "#e0635a" : "#5ec28f" }}>
+          {(prob * 100).toFixed(1)}% {alert ? "ALERT" : "NOMINAL"}
+        </div>
+        <div className="section-meta mono" style={{ marginTop: 8 }}>
+          Ports: {ports.length ? ports.join(", ") : "None detected"}
         </div>
       </div>
-    </section>
+
+      <div className="card">
+        <div className="section-head">
+          <h2 className="section-title">Alert Timeline</h2>
+          <span className="section-meta mono">{events.length} events</span>
+        </div>
+        <div className="table-wrap" style={{ maxHeight: 280, overflowY: "auto" }}>
+          <table>
+            <thead><tr><th>Time</th><th>Source</th><th>p(trojan)</th><th>Verdict</th></tr></thead>
+            <tbody>
+              {events.map((e, i) => (
+                <tr key={i}>
+                  <td>{e.ts}</td>
+                  <td>{e.source}</td>
+                  <td>{e.p}</td>
+                  <td><span className={`badge ${e.verdict === "ALERT" ? "badge-alert" : "badge-ok"}`}>{e.verdict}</span></td>
+                </tr>
+              ))}
+              {!events.length && <tr><td colSpan="4" className="section-meta">Start the feed to record live window events.</td></tr>}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   );
 }

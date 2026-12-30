@@ -1,56 +1,26 @@
-# HardwareTrojanML Dashboard
+# HardwareTrojanML Dashboard (v3 — Editorial Silicon Telemetry)
 
-A small web dashboard for the HardwareTrojanML project. It replays recorded power sessions (or reads the
-Arduino/INA219 live), classifies each 128-sample window with the trained 1D-CNN, and shows the
-test-set results.
+Includes all 5 requested upgrades plus choreographed screen-entry animations and smooth Framer-free CSS/JS motion:
 
-Place this folder at the root of the repo, next to `datasets/` and `artifacts/`:
+1. **LOTO v2 Generalization View** — per-Trojan recall chart (`burst`, `counter`, `drain`, `hamming`, `leak`, `tiny`) with `mean ± std` stats and hard-case flags (`counter`, `hamming`, `leak`).
+2. **Interactive Threshold Slider** — live FPR/FNR/accuracy/F1 updates + SVG ROC curve powered by `artifacts/cnn_val.csv` / `artifacts/cnn_test.csv` (falls back gracefully to `metrics.json` / `tuned_thresholds.json`).
+3. **Upgraded Trace Inspector** — dual-channel (`current_mA` & `power_mW`) toggleable raw/z-normalized waveform, sliding-window CNN `p(trojan)` anomaly heatmap overlay, and side-by-side session compare.
+4. **Live Monitor + Alert Timeline + CSV Export** — simulated/serial stream controls, live rolling waveform, threshold-crossing event log, and one-click CSV export.
+5. **Dataset & Data-Hygiene Inventory** — session table with row counts, dropped outliers, and train/val/test split badges.
 
+## Quick Start
+
+### 1. Backend
+```bash
+cd dashboard/backend
+uvicorn app.main:app --reload --port 8000
 ```
-HardwareTrojanML/
-  datasets/  artifacts/  power_logging/  ...
-  dashboard/            <- this folder
-    backend/            FastAPI + PyTorch (preprocessing identical to trojan_training.ipynb)
-      app/core.py       model loading, windowing, metrics
-      app/main.py       REST + WebSocket endpoints
-      requirements.txt
-    frontend/           React + Vite
-      src/App.jsx
-      src/components/   LiveMonitor, Results, ConfusionMatrix, Trace
-```
+*(Or from the repo root: `uvicorn dashboard.backend.app.main:app --reload --port 8000`.)*
 
-## Run
-
-Backend (from `dashboard/backend`):
-
-```
-python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --port 8000
-```
-
-Frontend (from `dashboard/frontend`, second terminal):
-
-```
+### 2. Frontend
+```bash
+cd dashboard/frontend
 npm install
 npm run dev
 ```
-
-Open http://localhost:5173.
-
-## Views
-
-- **Live monitor:** replay a session (test, validation or train segment) or stream from a serial port.
-  Shows current and power traces, CNN class probabilities, a clean or suspected-Trojan badge, and a
-  flag threshold slider.
-- **Model results:** four-class accuracy, weighted F1, confusion matrix and the binary
-  clean-vs-Trojan FNR and FPR for the Random Forest, SVM and 1D-CNN, recomputed from the saved models.
-
-## Notes
-
-- Set `HTML_ROOT` to the repo path if the dashboard folder is not at `<repo>/dashboard`.
-- Serial mode expects the sketch output `micros,current_mA,busVoltage_V,power_mW` at 500000 baud. It is
-  untested without hardware.
-- The pickle in `artifacts/` needs the same scikit-learn major version it was trained with.
-- Replaying the **train** segment shows data the model has already seen, so use **test** for honest numbers.
-- This is a research prototype, trained on one session per class. Do not present it as a deployable detector.
+Open `http://localhost:5173`.

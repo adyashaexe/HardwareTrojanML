@@ -97,18 +97,29 @@ Leak, Counter, and Tiny stress-test detection against a tiny hardware footprint.
   <img src="artifacts/training_dashboard.png" alt="Model training curves, confusion matrix and evaluation dashboard" width="100%">
 </div>
 
-### Model comparison (binary: clean vs. Trojan, held-out test windows)
+### Model comparison (binary: clean vs. Trojan, one held-out session per class)
+
+Every class now has multiple recording sessions: clean has 7 (`clean_session2`-`clean_session7`), and **each of the six Trojan variants now has 6 sessions** (`trojan_<variant>_session1`-`session6`). `rebuild_artifacts_v2.py` holds out one whole session per class for validation and one for test, so no window in val/test comes from a session the model trained on, for any class.
 
 | Model | Accuracy | Weighted F1 | Clean recall | Trojan recall |
 |---|:---:|:---:|:---:|:---:|
-| Random Forest · 300 trees | 85.1% | 0.788 | **0%** (0/25) | 99.3% |
-| RBF-SVM (untuned, `C=1`) | 84.6% | 0.785 | **0%** (0/25) | 98.7% |
-| 1D-CNN (v1) | 90.3% | 0.888 | 40% (10/25) | 98.7% |
-| 1D-CNN v2 (residual, spectral features, 3-seed ensemble) | 86.9% | 0.818 | **8%** (1/12) | 100% |
+| Random Forest · 300 trees | 59.4% | 0.650 | 70% | 57% |
+| RBF-SVM (untuned, `C=1`) | 72.6% | 0.759 | 68% | 73% |
+| 1D-CNN (v1) | 66.2% | 0.709 | 88% | 62% |
 
-> **Read this table carefully before quoting it.** Accuracy alone is misleading here: the test set is dominated by Trojan windows (one clean recording pooled against six Trojan recordings), so a model that always predicts "Trojan" scores 85%+ while detecting **zero** clean circuits. That is exactly what Random Forest and SVM are doing, despite `class_weight="balanced"`. CNN v1 is the only model that does any real clean-vs-Trojan separation, and even it misses the majority of clean windows. CNN v2's added complexity (residual blocks, spectral features, augmentation, ensembling) did not fix this and performs worse than CNN v1 on clean recall.
->
-> **Root cause:** there is currently only one clean recording session versus six Trojan sessions, so the dataset is both imbalanced and the only way to add "clean" diversity is to record more clean sessions. See [Limitations](#-limitations) and [Roadmap](#-roadmap).
+> **A second, different imbalance bug was found and fixed here.** With 6 Trojan sessions against 7 clean sessions but ~6x more Trojan *windows* overall, training skewed hard toward "trojan" this time (Random Forest's clean recall dropped to 4% before the fix). Fixed by downsampling the majority class in the training split only (val/test keep their natural, imbalanced distribution). A second bug — the CNN's "best epoch" was being chosen by raw validation accuracy, which rewards "always trojan" on an imbalanced validation set — was fixed by selecting on balanced accuracy instead. All three models now show genuine, non-collapsed performance in the 57-88% recall range per class.
+
+#### Leave-one-Trojan-design-out (generalization to an unseen Trojan)
+
+[`evaluation/leave_one_trojan_out_v2.py`](evaluation/leave_one_trojan_out_v2.py) holds one Trojan variant out **entirely** (all 6 of its sessions go to test, zero to train/val) while the other five variants contribute their own held-out sessions to train/val. This is a genuine unseen-design test: earlier (`leave_one_trojan_out.py`, kept for reference) could only hold out a *recording*, not a *design*, because each variant had just one session.
+
+| Model | Accuracy | Balanced accuracy | Clean recall | Unseen-Trojan recall | Std across folds |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Random Forest | 59.5% | 61.7% | 64.8% | 58.6% | ±12.6 pts |
+| RBF-SVM | 67.9% | 68.5% | 69.4% | 67.6% | ±3.1 pts |
+| 1D-CNN (v1) | 71.8% | 76.7% | 83.7% | 69.7% | ±11.8 pts |
+
+> **This replaces the earlier, confounded leave-one-Trojan-out result** (34-50% unseen recall, ±38 pt CNN variance), which could not separate "doesn't generalize to a new design" from "only ever saw this design once." With real session diversity per variant, generalization to a genuinely unseen Trojan design is meaningfully better (CNN ~70%) and far more stable fold-to-fold. This is the number to cite as the project's current unseen-design detection capability.
 
 **These are experimental, in-progress results, not a claim of production-ready Trojan detection.**
 
@@ -137,21 +148,23 @@ The notebook saves evaluation metrics, trained models, and the dashboard under `
 
 ## Dataset
 
-Seven raw INA219 recordings are included: one clean, one per Trojan variant.
+43 raw INA219 recordings: 7 clean sessions and 6 sessions for each of the 6 Trojan variants (36 Trojan recordings total).
 
-| Recording | Label | Samples | Mean current | Median bus voltage | Duration |
-|---|---|---:|---:|---:|---:|
-| `clean_session2.csv` | clean | 11,127 | 125.2 mA | 6.316 V | ~22.5 s |
-| `trojan_leak.csv` | trojan | 11,187 | 118.0 mA | 6.632 V | ~22.7 s |
-| `trojan_counter.csv` | trojan | 11,161 | 118.8 mA | 6.596 V | ~22.7 s |
-| `trojan_tiny.csv` | trojan | 11,284 | 119.3 mA | 6.568 V | ~22.8 s |
-| `trojan_drain.csv` | trojan | 11,145 | 129.5 mA | 6.324 V | ~22.4 s |
-| `trojan_burst.csv` | trojan | 11,130 | 125.3 mA | 6.356 V | ~22.4 s |
-| `trojan_hamming.csv` | trojan | 11,189 | 125.6 mA | 6.336 V | ~22.5 s |
+| Variant | Sessions | File pattern | Typical mean current | Typical bus voltage |
+|---|:---:|---|---:|---:|
+| Clean | 7 | `clean_session{2-7}.csv` | 124.8-129.8 mA | 6.02-6.32 V |
+| Burst | 6 | `trojan_burst_session{1-6}.csv` | ~112.5 mA | ~7.30 V (sessions 2-6); 6.36 V (session 1) |
+| Counter | 6 | `trojan_counter_session{1-6}.csv` | ~112.2-112.8 mA | ~7.27-7.30 V (sessions 2-6); 6.60 V (session 1) |
+| Drain | 6 | `trojan_drain_session{1-6}.csv` | ~115.5-115.7 mA | ~7.30-7.31 V (sessions 2-6); 6.32 V (session 1) |
+| Hamming | 6 | `trojan_hamming_session{1-6}.csv` | ~112.4-112.6 mA | ~7.29-7.30 V (sessions 2-6); 6.34 V (session 1) |
+| Leak | 6 | `trojan_leak_session{1-6}.csv` | ~112.6-113.7 mA | ~7.18-7.28 V (sessions 2-6); 6.63 V (session 1) |
+| Tiny | 6 | `trojan_tiny_session{1-6}.csv` | ~112.0-112.5 mA | ~7.29-7.30 V (sessions 2-6); 6.57 V (session 1) |
 
-**CSV columns:** `pc_timestamp`, `arduino_micros`, `current_mA`, `busVoltage_V`, `power_mW`.
+**CSV columns:** `pc_timestamp`, `arduino_micros`, `current_mA`, `busVoltage_V`, `power_mW`. Each session is roughly 20-26 seconds.
 
-Each recording is approximately 22-23 seconds, one continuous session per class. The notebook derives the class label from the filename and removes a trailing `_session<N>` suffix. Note the voltage split visible above (Leak/Counter/Tiny ≈ 6.6 V vs. the rest ≈ 6.3 V) — this is the session artifact discussed in [Results](#-results) and [Limitations](#-limitations).
+> **A new voltage band, and a new confound to watch.** Session 1 of each Trojan variant is the original single recording (~6.3-6.6 V, see [Limitations](#-limitations) for the original voltage confound). Sessions 2-6 of every Trojan variant were recorded in one later batch at a noticeably higher bus voltage (~7.2-7.3 V) — distinct from *both* the original Trojan sessions and from all 7 clean sessions (6.02-6.32 V). This means "trojan sessions 2-6" vs. "clean" is also separable by voltage band alone right now, on top of whatever Trojan-specific signal exists. Per-window normalisation (see below) prevents the models from using this directly, but it remains an open validity concern until clean sessions are also recorded at a matching ~7.2-7.3 V supply level.
+
+The class label is derived from the filename, stripping a trailing `_session<N>` suffix (`trojan_burst_session3` → `trojan_burst` → `trojan` under binary framing).
 
 ## Quick start
 
@@ -184,6 +197,8 @@ jupyter notebook trojan_training1.ipynb
 ```
 
 Open the notebook and select **Run All**. It processes the included recordings, trains Random Forest, SVM, and both CNN variants, evaluates performance, and saves the generated artifacts.
+
+> **Note:** `trojan_training1.ipynb` still uses a chronological per-file split (the original approach, from when every class had only one session). For the current numbers in [Results](#-results) above, run `python3 rebuild_artifacts_v2.py` instead — it holds out one whole session per class (now that every Trojan variant has 6 sessions, not just clean) and writes the same `artifacts/` files the notebook does, which is what `dashboard/backend` expects. `python3 evaluation/leave_one_trojan_out_v2.py` runs the six-fold unseen-*design* evaluation and writes `artifacts_loto_v2/`. The older `rebuild_artifacts.py`, `train_session_split.py`, and `evaluation/leave_one_trojan_out.py` are kept for reference (they predate the multi-session Trojan recordings) but are superseded by the `_v2` scripts. Folding the session-held-out split directly into the notebook, so there is one source of truth instead of five scripts, is still open — see [Roadmap](#-roadmap).
 
 ### Expected outputs
 
@@ -286,13 +301,18 @@ HardwareTrojanML/
 │   ├── log_power_session.py
 │   ├── segment_traces.py
 │   └── README.md
-├── datasets/
+├── datasets/                # clean_session2-7; trojan_<variant>_session1-6 x6 variants
 ├── artifacts/
+├── evaluation/
+│   ├── leave_one_trojan_out.py      # superseded: single-session-per-variant version
+│   └── leave_one_trojan_out_v2.py   # current: true unseen-design eval, multi-session
 ├── dashboard/              # FastAPI backend + React frontend serving trojan_models.pkl
 ├── docs/
 │   └── project_flowchart.png
-├── trojan_training1.ipynb  # current pipeline
-├── trojan_training.ipynb   # earlier multi-class iteration, kept for reference
+├── trojan_training1.ipynb     # original pipeline, chronological split
+├── rebuild_artifacts.py       # superseded: session split for clean only
+├── rebuild_artifacts_v2.py    # current: session split for every class; regenerates artifacts/
+├── train_session_split.py     # superseded: same split as rebuild_artifacts.py, metrics-only
 └── requirements.txt
 ```
 
@@ -300,13 +320,12 @@ HardwareTrojanML/
 
 This is an experimental prototype. Several constraints matter when interpreting its performance:
 
-- **Class imbalance from unequal session counts:** one clean recording versus six Trojan recordings means Random Forest and SVM currently achieve 0% recall on clean circuits while still reporting 85%+ accuracy. Accuracy alone is not a trustworthy metric here; see [Results](#-results).
-- **Limited recording diversity:** each class is represented by one approximately 23-second session. Models may learn session-specific conditions as well as Trojan-related patterns.
-- **A known voltage confound:** Leak, Counter, and Tiny were recorded at a different supply voltage (~6.6 V) than the other four sessions (~6.3 V). Per-window normalisation avoids leaking this directly into the models, but it also suppresses genuine DC-level Trojan signatures as a side effect.
+- **A new voltage band introduced with the new Trojan sessions:** sessions 2-6 of every Trojan variant were recorded in one batch at ~7.2-7.3 V, distinct from both the original Trojan session (~6.3-6.6 V) and all clean sessions (6.0-6.3 V). See the callout in [Dataset](#-dataset). Per-window normalisation avoids leaking this directly, but it is an open validity concern until clean is also recorded at a matching supply level.
 - **Acquisition bandwidth:** the INA219 samples at a nominal 500 Hz, far below the FPGA's 100 MHz clock. The recorded traces capture low-frequency power behaviour, not individual AES rounds.
-- **Small held-out test set:** evaluation uses well under 200 windows per model. A handful of predictions can noticeably change the reported metrics.
-- **Seen-Trojan evaluation:** models are evaluated on Trojan types included in training. Generalisation to previously unseen Trojan designs remains untested.
-- **Session-blind splitting:** train/val/test are currently split chronologically within each file, not by session. With only one session per class this is unavoidable, but it means the test split cannot yet prove cross-session generalisation.
+- **Imbalance cuts both ways, and neither fix is automatic:** with 1 clean vs. 6 pooled Trojan sessions, Random Forest/SVM collapsed to "always trojan" (fixed by session-holdout). With 7 clean vs. 36 Trojan sessions, the *window* count skews hard toward Trojan and the same collapse reappeared in the other direction (fixed by downsampling the majority class in training, and by selecting the CNN's best epoch on balanced accuracy instead of raw accuracy). Any future data addition should be checked for the same failure mode before trusting the headline numbers.
+- **Five scripts, one pipeline:** `trojan_training1.ipynb` (original, chronological split), `rebuild_artifacts.py` / `train_session_split.py` (clean-only session split, superseded), `rebuild_artifacts_v2.py` (current, all-class session split), and two versions of the leave-one-Trojan-out eval, currently duplicate the same preprocessing logic independently. They should be consolidated into one source of truth.
+- **Unused duplicate Verilog files:** `aes_128_verilog/aes128_clean1.v` through `aes128_clean5.v` are byte-identical copies of `aes_128.v` (only the module name differs) and are not referenced by any testbench or the Basys3 wrapper. Either document why five copies exist or remove them.
+- **Small, variant-specific test sets:** test-set size varies per fold/class and is still well under a few hundred windows for some classes. A handful of predictions can noticeably change the reported metrics.
 
 ## Roadmap
 
@@ -318,13 +337,19 @@ This is an experimental prototype. Several constraints matter when interpreting 
 - [x] Design, simulate, and verify three additional, more sensor-visible Trojan variants (Drain, Burst, Hamming).
 - [x] Record real hardware power traces for all six Trojan variants.
 - [x] Reframe the task as binary clean-vs-Trojan and train RF, SVM, CNN v1, and a residual CNN v2 ensemble.
-- [ ] **Record several more clean sessions, interleaved in time with re-recorded Trojan sessions**, to fix both the class imbalance and the voltage confound.
-- [ ] Split training and testing by acquisition session once multiple sessions per class exist.
-- [ ] Re-evaluate with balanced accuracy / per-class recall as the headline metric, not plain accuracy.
-- [ ] Evaluate leave-one-Trojan-out generalisation.
+- [x] Record several more clean sessions (7 total) to address the class imbalance and voltage confound.
+- [x] Split training and testing by acquisition session for the clean class (`rebuild_artifacts.py` / `train_session_split.py`).
+- [x] Re-evaluate with per-class recall as the headline metric, not plain accuracy.
+- [x] Evaluate leave-one-Trojan-out generalisation (`evaluation/leave_one_trojan_out.py`) — result: weak, unstable (see Results/Limitations).
+- [x] Record 5 more sessions per Trojan variant (36 Trojan recordings total), so leave-one-Trojan-out tests an unseen *design*, not just an unseen *recording*.
+- [x] Session-split every class, not just clean (`rebuild_artifacts_v2.py`), and fix the resulting majority-class (trojan) collapse.
+- [x] Re-run leave-one-Trojan-out with real session diversity (`evaluation/leave_one_trojan_out_v2.py`) — result: ~58-70% unseen-design recall, far more stable than the single-session version.
+- [ ] Record clean sessions at the ~7.2-7.3 V supply level used for the new Trojan sessions, to close the new voltage-band gap described in [Dataset](#-dataset).
+- [ ] Fold the session-held-out split directly into `trojan_training1.ipynb` so there is one canonical training path instead of five scripts.
 - [ ] Tune SVM and explore signal features / PCA.
 - [ ] Investigate higher-bandwidth acquisition.
 - [ ] Decide whether `dashboard/backend` should serve the v2 model, given it is not currently better than v1 on clean recall.
+- [ ] Measure area/power overhead of each Trojan-infected design vs. the clean baseline (Vivado implementation reports).
 - [ ] Benchmark against published work and prepare a research write-up.
 
 ## References & further reading

@@ -1,41 +1,46 @@
-import { useEffect, useState } from "react";
-import { getJSON } from "../api.js";
-import CountUp from "./CountUp.jsx";
-import ConfusionMatrix from "./ConfusionMatrix.jsx";
+import ConfusionMatrix from "./ConfusionMatrix";
+import CountUp from "./CountUp";
 
-const NAMES = { random_forest: "Random Forest", svm: "RBF-SVM", cnn_1d: "1D-CNN" };
+export default function Results({ data }) {
+  if (!data?.models) {
+    return <div className="card"><span className="section-meta">Loading model metrics…</span></div>;
+  }
+  const entries = Object.entries(data.models);
+  const cnnCm = data.models.cnn_1d?.confusion;
 
-export default function Results() {
-  const [data, setData] = useState(null);
-  const [model, setModel] = useState("cnn_1d");
-  const [error, setError] = useState("");
-
-  useEffect(() => { getJSON("/api/results").then(setData).catch((e) => setError(String(e))); }, []);
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <p>Computing test-set metrics...</p>;
-
-  const m = data.models[model], b = m.binary;
-  const fnr = b.fn / (b.fn + b.tp), fpr = b.fp / (b.fp + b.tn);
   return (
-    <section>
-      <div className="controls">
-        {Object.keys(data.models).map((k) => (
-          <button key={k} className={model === k ? "on" : ""} onClick={() => setModel(k)}>{NAMES[k]}</button>
-        ))}
-      </div>
-      <div className="grid">
-        <div className="card">
-          <h3>Four-class test set</h3>
-          <div className="stat"><CountUp value={m.accuracy * 100} suffix="%" /></div><p className="muted">accuracy | weighted F1 <CountUp value={m.f1_weighted} decimals={3} /></p>
-          <h3>Binary view (clean vs any Trojan)</h3>
-          <p>FNR <b><CountUp value={fnr * 100} suffix="%" /></b> | FPR <b><CountUp value={fpr * 100} suffix="%" /></b></p>
-          <p className="muted">TP {b.tp}, FN {b.fn}, FP {b.fp}, TN {b.tn}</p>
+    <div className="grid-2">
+      <div className="card">
+        <div className="section-head">
+          <h2 className="section-title">Held-Out Test Comparison</h2>
+          <span className="section-meta mono">t={Number(data.cnn_threshold ?? 0.5).toFixed(2)}</span>
         </div>
-        <div className="card">
-          <h3>Confusion matrix</h3>
-          <ConfusionMatrix classes={data.classes} matrix={m.confusion} />
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Accuracy</th>
+                <th>Weighted F1</th>
+                <th>TP / FP</th>
+                <th>TN / FN</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map(([name, m]) => (
+                <tr key={name}>
+                  <td>{name}</td>
+                  <td><CountUp value={m.accuracy} decimals={3} /></td>
+                  <td><CountUp value={m.f1_weighted} decimals={3} /></td>
+                  <td>{m.binary ? `${m.binary.tp} / ${m.binary.fp}` : "—"}</td>
+                  <td>{m.binary ? `${m.binary.tn} / ${m.binary.fn}` : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </div>
       </div>
-    </section>
+      {cnnCm && <ConfusionMatrix matrix={cnnCm} classes={data.classes ?? ["clean", "trojan"]} />}
+    </div>
   );
 }

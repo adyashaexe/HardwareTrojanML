@@ -1,27 +1,20 @@
-import CountUp from "./CountUp.jsx";
-
-export default function ConfusionMatrix({ classes, matrix }) {
-  const max = Math.max(...matrix.flat(), 1);
+export default function ConfusionMatrix({ matrix = [[0, 0], [0, 0]], classes = ["clean", "trojan"], title = "CNN-1D Confusion Matrix" }) {
   return (
-    <table className="cm">
-      <thead><tr><th>true \ pred</th>{classes.map((c) => <th key={c}>{c}</th>)}</tr></thead>
-      <tbody>
-        {matrix.map((row, i) => (
-          <tr key={classes[i]}>
-            <th>{classes[i]}</th>
-            {row.map((v, j) => {
-              const k = v / max, diag = i === j;
-              return (
-                <td key={j} style={{ animationDelay: `${(i * row.length + j) * 50}ms`,
-                  background: diag ? `rgba(34,211,238,${0.12 + k * 0.7})` : `rgba(251,63,94,${k * 0.75})`,
-                  color: k > 0.4 ? "#06101f" : "inherit" }}>
-                  <CountUp value={v} decimals={0} />
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="card">
+      <div className="section-head">
+        <h3 className="section-title">{title}</h3>
+        <span className="section-meta">Rows: true · Cols: pred</span>
+      </div>
+      <div className="cm-grid">
+        {matrix.flatMap((row, r) =>
+          row.map((val, c) => (
+            <div key={`${r}-${c}`} className={`cm-cell ${r === c ? (r === 0 ? "ok" : "alert") : ""}`}>
+              <div className="section-meta mono">{classes[r]} → {classes[c]}</div>
+              <div className="kpi-num mono" style={{ marginTop: 4, fontSize: 24 }}>{val}</div>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
   );
 }

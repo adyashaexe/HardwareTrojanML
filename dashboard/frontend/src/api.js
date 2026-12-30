@@ -1,10 +1,9 @@
-export const getJSON = async (url) => {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`${url} failed: ${r.status}`);
-  return r.json();
-};
+const BASE = import.meta.env.VITE_API_BASE || "";
 
-export const wsURL = (path, params) => {
-  const scheme = location.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${location.host}${path}?${new URLSearchParams(params)}`;
-};
+export async function api(path) {
+  const res = await fetch(`${BASE}${path}`);
+  if (!res.ok) {
+    throw new Error(`${res.status} ${res.statusText}`);
+  }
+  return res.json();
+}
