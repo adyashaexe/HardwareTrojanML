@@ -86,7 +86,7 @@ git clone [https://github.com/adyashaexe/HardwareTrojanML.git](https://github.co
 cd HardwareTrojanML
 python -m venv venv
 venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python3 -m pip install -r requirements.txt
 uvicorn dashboard.backend.app.main:app --reload --port 8000
 ```
 
@@ -100,7 +100,7 @@ npm run dev
 
 Open **http://localhost:5173** (Vite proxies `/api/*` requests to `http://127.0.0.1:8000`).
 
-> To rebuild all models, probability CSVs, and `artifacts/training_dashboard.png` from scratch, run `python3 rebuild_artifacts_v2.py`.
+> To rebuild all models, probability CSVs, and training figures from scratch, run `python3 rebuild_artifacts_v2.py`.
 
 ## ⚙️ Configuration
 
@@ -133,7 +133,9 @@ curl -s [http://127.0.0.1:8000/api/threshold?t=0.50](http://127.0.0.1:8000/api/t
 
 ## 📊 Evaluation
 
-<img src="artifacts/training_dashboard.png" alt="Training dashboard showing model metrics, curves, and confusion matrix" width="100%">
+<img src="artifacts/training_dashboard.png" alt="Dark-brass training dashboard showing RF validation curve, CNN loss/accuracy, grouped test bars, and embedded confusion matrices" width="100%">
+
+<img src="artifacts/combined_confusion_matrices.png" alt="Combined test confusion matrices across Random Forest, SVM, 1D-CNN, and CNN v2" width="100%">
 
 - **Session-held-out split:** evaluates generalization to completely unseen recording sessions (`clean_session7`, `trojan_*_session6`)
 - **LOTO v2 (6-fold):** evaluates zero-shot detection of unseen Trojan variants by holding out all 6 sessions of one variant per fold
@@ -161,7 +163,7 @@ curl -s [http://127.0.0.1:8000/api/threshold?t=0.50](http://127.0.0.1:8000/api/t
 ```text
 HardwareTrojanML/
 ├── aes_128_verilog/           # Clean & Trojan-infected AES-128 RTL, Basys 3 XDC & testbenches
-├── artifacts/                 # Trained models (trojan_models.pkl), metrics, prob CSVs & plots
+├── artifacts/                 # Trained models, metrics, prob CSVs, training_dashboard.png & combined_confusion_matrices.png
 ├── artifacts_loto_v2/         # 6-fold LOTO v2 metrics JSON & summary CSV
 ├── dashboard/
 │   ├── backend/app/
